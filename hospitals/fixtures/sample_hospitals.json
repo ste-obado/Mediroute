@@ -1,0 +1,22 @@
+{
+  "services": [
+    ["Trauma & Accident", "trauma"],
+    ["Intensive Care (ICU)", "icu"],
+    ["Maternity", "maternity"],
+    ["Paediatrics", "paediatrics"],
+    ["Cardiac Care", "cardiac"],
+    ["Surgery", "surgery"],
+    ["Burns", "burns"]
+  ],
+  "hospitals": [
+    {"name": "Kenyatta National Hospital", "area": "Nairobi - Upper Hill", "address": "Hospital Road, Upper Hill, Nairobi", "lat": -1.3009, "lng": 36.8073, "is_24_hours": true, "services": ["trauma", "icu", "maternity", "paediatrics", "cardiac", "surgery", "burns"]},
+    {"name": "The Nairobi Hospital", "area": "Nairobi - Upper Hill", "address": "Argwings Kodhek Road, Nairobi", "lat": -1.2957, "lng": 36.8070, "is_24_hours": true, "services": ["trauma", "icu", "maternity", "paediatrics", "cardiac", "surgery"]},
+    {"name": "Aga Khan University Hospital", "area": "Nairobi - Parklands", "address": "3rd Parklands Avenue, Nairobi", "lat": -1.2631, "lng": 36.8156, "is_24_hours": true, "services": ["trauma", "icu", "maternity", "paediatrics", "cardiac", "surgery"]},
+    {"name": "MP Shah Hospital", "area": "Nairobi - Parklands", "address": "Shivachi Road, Parklands, Nairobi", "lat": -1.2610, "lng": 36.8040, "is_24_hours": true, "services": ["trauma", "icu", "maternity", "cardiac", "surgery"]},
+    {"name": "Mater Hospital", "area": "Nairobi - South B", "address": "Dunga Road, South B, Nairobi", "lat": -1.3103, "lng": 36.8333, "is_24_hours": true, "services": ["trauma", "icu", "maternity", "paediatrics", "surgery"]},
+    {"name": "Nairobi West Hospital", "area": "Nairobi - Nairobi West", "address": "Gandhi Avenue, off Langata Road, Nairobi", "lat": -1.3118, "lng": 36.8120, "is_24_hours": true, "services": ["trauma", "icu", "maternity", "surgery"]},
+    {"name": "Karen Hospital", "area": "Nairobi - Karen", "address": "Langata Road, Karen, Nairobi", "lat": -1.3290, "lng": 36.7110, "is_24_hours": true, "services": ["trauma", "icu", "cardiac", "surgery"]},
+    {"name": "Nyeri County Referral Hospital", "area": "Nyeri Town", "address": "Nyeri Town", "lat": -0.4210, "lng": 36.9515, "is_24_hours": true, "services": ["trauma", "maternity", "paediatrics", "surgery"]},
+    {"name": "Consolata Mission Hospital, Mathari", "area": "Nyeri - Mathari", "address": "Mathari, Nyeri", "lat": -0.4280, "lng": 36.9560, "is_24_hours": true, "services": ["trauma", "maternity", "surgery"]}
+  ]
+}
