@@ -1,5 +1,14 @@
+# Python / Django
 venv/
 __pycache__/
-*.pyc
+*.py[cod]
 db.sqlite3
+
+# Node / Frontend
+node_modules/
+dist/
+
+# Environment variables
 .env
+.env.local
+.env.*.local
