@@ -7,6 +7,7 @@ source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py seed_hospitals          # sample Nairobi + Nyeri hospitals
+python manage.py seed_demo               # demo dispatcher login + 2 demo ambulances (prints codes)
 python manage.py createsuperuser         # for /admin/
 python manage.py runserver
 ```
@@ -29,6 +30,23 @@ Example:
 ```
 /api/hospitals/nearby/?lat=-1.2864&lng=36.8172&service=icu&open_24h=true
 ```
+
+## Emergency endpoints
+| Who | Method | URL | Purpose |
+|---|---|---|---|
+| Public | POST | `/api/emergencies/` | Create a request (rate limited: 6 per hour) |
+| Public | GET | `/api/emergencies/<id>/` | Follow a request (the id is the key) |
+| Public | POST | `/api/emergencies/<id>/cancel/` | Cancel while waiting or accepted |
+| Dispatcher | POST | `/api/auth/login/` | Returns a token. Send as `Authorization: Token <token>` |
+| Dispatcher | GET | `/api/dispatch/overview/` | Waiting, active, recent requests + ambulances |
+| Dispatcher | POST | `/api/dispatch/requests/<id>/assign/` | `{ambulance_id}` |
+| Dispatcher | POST | `/api/dispatch/requests/<id>/decline/` | No ambulance can go |
+| Driver | GET | `/api/driver/me/` | Header `X-Driver-Code`. Returns the current job |
+| Driver | POST | `/api/driver/location/` | `{lat, lng}` |
+| Driver | POST | `/api/driver/advance/` | `{action: "picked_up" \| "completed"}` |
+
+Status flow: `pending -> accepted -> picked_up -> completed` (or `cancelled` / `declined`).
+Dispatchers are staff users or members of the `Dispatchers` group. Ambulances and driver codes are managed in `/admin/`.
 
 ## Data
 - `seed_hospitals`: 9 sample hospitals. Coordinates are approximate and there are no phone numbers.

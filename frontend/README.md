@@ -14,10 +14,15 @@ Open http://localhost:5173 and allow location when the browser asks.
 
 The API address defaults to `http://127.0.0.1:8000/api`. To change it, copy `.env.example` to `.env`.
 
+## Screens (hash routes)
+- `/` hospital search, map, profile, request form
+- `#/track/<request id>` the person's request status
+- `#/dispatch` dispatcher login and dashboard
+- `#/driver` driver page (enter the ambulance code)
+
 ## Notes
 - Browsers only share location on `localhost` or `https://` pages. Deploy over HTTPS.
 - Place search uses OpenStreetMap Nominatim, one request per button press (their usage rules).
-- "Request ambulance" is a placeholder until Day 3.
 
 ## Structure
 - `src/api.js` all calls to the Django API

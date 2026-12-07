@@ -1,12 +1,20 @@
 import { useState } from "react";
+import { formatDistance, formatDuration } from "../routing";
+import EmergencyForm from "./EmergencyForm";
 
-export default function HospitalProfile({ hospital, origin, onBack }) {
+export default function HospitalProfile({ hospital, origin, route, routeState, onBack }) {
   const h = hospital;
-  const [showAmbulanceNote, setShowAmbulanceNote] = useState(false);
+  const [requesting, setRequesting] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
 
-  const directions =
+  // Only used if in-app routing fails, so the person is never left without directions.
+  const googleFallback =
     `https://www.google.com/maps/dir/?api=1&destination=${h.latitude},${h.longitude}` +
     `&origin=${origin.lat},${origin.lng}&travelmode=driving`;
+
+  if (requesting) {
+    return <EmergencyForm hospital={h} origin={origin} onBack={() => setRequesting(false)} />;
+  }
 
   return (
     <article className="profile">
@@ -14,7 +22,17 @@ export default function HospitalProfile({ hospital, origin, onBack }) {
 
       <h2>{h.name}</h2>
       <p className="profile-distance">
-        <strong>{h.distance_km} km</strong> away, about {h.eta_minutes} min by road (estimate)
+        {routeState === "ok" ? (
+          <>
+            <strong>{route.distanceKm.toFixed(1)} km</strong> by road, about{" "}
+            <strong>{formatDuration(route.durationMin)}</strong> (no traffic)
+          </>
+        ) : (
+          <>
+            <strong>{h.distance_km} km</strong> away in a straight line
+            {routeState === "loading" && ". Finding the road route..."}
+          </>
+        )}
       </p>
 
       <div className="badges">
@@ -38,18 +56,39 @@ export default function HospitalProfile({ hospital, origin, onBack }) {
         ) : (
           <p className="note">No phone number added for this hospital yet. Call 999 or 112.</p>
         )}
-        <button className="btn btn-primary btn-wide" onClick={() => setShowAmbulanceNote(true)}>
+        <button className="btn btn-primary btn-wide" onClick={() => setRequesting(true)}>
           Request ambulance
         </button>
-        {showAmbulanceNote && (
-          <p className="note note-warn" role="alert">
-            Ambulance requests are not connected yet. Call 999 or 112 now.
-          </p>
-        )}
-        <a className="btn btn-outline btn-wide" href={directions} target="_blank" rel="noreferrer">
-          Get directions
-        </a>
+        <button
+          className="btn btn-outline btn-wide"
+          onClick={() => setShowSteps((v) => !v)}
+          disabled={routeState !== "ok"}
+          aria-expanded={showSteps}
+        >
+          {routeState === "loading" && "Loading directions..."}
+          {routeState === "ok" && (showSteps ? "Hide directions" : "Show directions")}
+          {routeState === "error" && "Directions unavailable"}
+          {routeState === "idle" && "Directions"}
+        </button>
       </div>
+
+      {routeState === "error" && (
+        <p className="note note-warn">
+          Could not load road directions in the app.{" "}
+          <a href={googleFallback} target="_blank" rel="noreferrer">Open them in Google Maps</a>.
+        </p>
+      )}
+
+      {routeState === "ok" && showSteps && (
+        <ol className="steps" aria-label="Directions">
+          {route.steps.map((s, i) => (
+            <li key={i}>
+              <span className="step-text">{s.text}</span>
+              {s.type !== "arrive" && <span className="step-dist">{formatDistance(s.distanceM)}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
 
       <dl className="facts">
         <dt>Address</dt>

@@ -1,3 +1,97 @@
-from django.db import models
+import secrets
+import uuid
 
-# Create your models here.
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+from hospitals.models import Hospital
+
+# No look-alike characters (0/O, 1/I) because drivers type this on a phone.
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def generate_access_code():
+    return "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
+
+
+class Ambulance(models.Model):
+    name = models.CharField(max_length=80)
+    registration = models.CharField(max_length=20, unique=True)
+    provider = models.CharField(max_length=120, blank=True)
+    driver_name = models.CharField(max_length=120, blank=True)
+    driver_phone = models.CharField(max_length=40, blank=True)
+
+    # The driver page logs in with this code. It acts like a password.
+    access_code = models.CharField(max_length=12, unique=True, default=generate_access_code)
+    is_active = models.BooleanField(default=True)
+
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
+    location_updated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.registration})"
+
+
+class EmergencyRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Waiting for an ambulance"
+        ACCEPTED = "accepted", "Ambulance on the way"
+        PICKED_UP = "picked_up", "Patient picked up"
+        COMPLETED = "completed", "Arrived at hospital"
+        CANCELLED = "cancelled", "Cancelled"
+        DECLINED = "declined", "No ambulance available"
+
+    class EmergencyType(models.TextChoices):
+        ACCIDENT = "accident", "Accident or injury"
+        CARDIAC = "cardiac", "Chest pain or heart problem"
+        BREATHING = "breathing", "Difficulty breathing"
+        BLEEDING = "bleeding", "Heavy bleeding"
+        OTHER = "other", "Other emergency"
+
+    class Conscious(models.TextChoices):
+        YES = "yes", "Awake"
+        NO = "no", "Not responding"
+        UNSURE = "unsure", "Not sure"
+
+    ACTIVE_STATUSES = (Status.PENDING, Status.ACCEPTED, Status.PICKED_UP)
+
+    # The random id doubles as the requester's key: whoever holds it can follow
+    # the request, so there is no login for the public.
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+
+    hospital = models.ForeignKey(Hospital, on_delete=models.PROTECT, related_name="emergency_requests")
+    ambulance = models.ForeignKey(
+        Ambulance, on_delete=models.PROTECT, null=True, blank=True, related_name="emergency_requests"
+    )
+
+    pickup_latitude = models.FloatField()
+    pickup_longitude = models.FloatField()
+    contact_phone = models.CharField(max_length=20)
+    emergency_type = models.CharField(max_length=20, choices=EmergencyType.choices, default=EmergencyType.OTHER)
+    casualties = models.PositiveSmallIntegerField(default=1)
+    conscious = models.CharField(max_length=10, choices=Conscious.choices, default=Conscious.UNSURE)
+    description = models.CharField(max_length=500, blank=True)
+
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True)
+    is_demo = models.BooleanField(default=True, help_text="True while no real provider is connected.")
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    picked_up_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Request {self.pk} ({self.status})"
+
+    @property
+    def seconds_waiting(self):
+        return int((timezone.now() - self.created_at).total_seconds())

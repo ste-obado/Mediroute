@@ -21,20 +21,21 @@ const hospitalIcon = (selected) =>
   });
 
 // Keeps the view on the patient and the hospitals that matter.
-function FitView({ origin, hospitals, selected }) {
+function FitView({ origin, hospitals, selected, route }) {
   const map = useMap();
   useEffect(() => {
     if (!origin) return;
     const points = [[origin.lat, origin.lng]];
-    if (selected) points.push([selected.latitude, selected.longitude]);
+    if (route) points.push(...route.coords);
+    else if (selected) points.push([selected.latitude, selected.longitude]);
     else hospitals.slice(0, 3).forEach((h) => points.push([h.latitude, h.longitude]));
     if (points.length === 1) map.setView(points[0], 14);
     else map.fitBounds(points, { padding: [40, 40], maxZoom: 15 });
-  }, [map, origin, hospitals, selected]);
+  }, [map, origin, hospitals, selected, route]);
   return null;
 }
 
-export default function HospitalMap({ origin, hospitals, selected, onSelect, onMoveOrigin }) {
+export default function HospitalMap({ origin, hospitals, selected, route, onSelect, onMoveOrigin }) {
   return (
     <MapContainer
       className="map"
@@ -46,7 +47,7 @@ export default function HospitalMap({ origin, hospitals, selected, onSelect, onM
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
-      <FitView origin={origin} hospitals={hospitals} selected={selected} />
+      <FitView origin={origin} hospitals={hospitals} selected={selected} route={route} />
 
       {origin && (
         <Marker
@@ -63,7 +64,9 @@ export default function HospitalMap({ origin, hospitals, selected, onSelect, onM
         />
       )}
 
-      {origin && selected && (
+      {/* Real road route when we have it, otherwise a dashed straight line. */}
+      {route && <Polyline positions={route.coords} pathOptions={{ color: "#c8102e", weight: 6, opacity: 0.9 }} />}
+      {!route && origin && selected && (
         <Polyline
           positions={[[origin.lat, origin.lng], [selected.latitude, selected.longitude]]}
           pathOptions={{ color: "#c8102e", weight: 4, dashArray: "8 8" }}
