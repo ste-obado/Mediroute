@@ -187,6 +187,10 @@ export default function HomePage() {
               )}
             </>
           )}
+
+          <p className="footer-links">
+            Hospital staff: <a href="#/hospital">sign in</a>. Ambulance drivers: open the private link your hospital sent you.
+          </p>
         </section>
       </main>
     </div>

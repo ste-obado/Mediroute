@@ -11,8 +11,9 @@ from hospitals.models import Hospital
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
-def generate_access_code():
-    return "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
+def generate_access_code(length=16):
+    """The token inside the driver's private link. Long enough to be unguessable."""
+    return "".join(secrets.choice(CODE_ALPHABET) for _ in range(length))
 
 
 class Ambulance(models.Model):
@@ -22,8 +23,14 @@ class Ambulance(models.Model):
     driver_name = models.CharField(max_length=120, blank=True)
     driver_phone = models.CharField(max_length=40, blank=True)
 
-    # The driver page logs in with this code. It acts like a password.
-    access_code = models.CharField(max_length=12, unique=True, default=generate_access_code)
+    # The hospital that owns this ambulance. Empty means an independent ambulance
+    # that any hospital can assign.
+    hospital = models.ForeignKey(
+        Hospital, on_delete=models.SET_NULL, null=True, blank=True, related_name="ambulances"
+    )
+
+    # The token in the driver's private link (#/ambulance/<token>). Treat it like a password.
+    access_code = models.CharField(max_length=32, unique=True, default=generate_access_code)
     is_active = models.BooleanField(default=True)
 
     latitude = models.FloatField(null=True, blank=True)

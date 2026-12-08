@@ -16,12 +16,15 @@ The API address defaults to `http://127.0.0.1:8000/api`. To change it, copy `.en
 
 ## Screens (hash routes)
 - `/` hospital search, map, profile, request form
-- `#/track/<request id>` the person's request status
-- `#/dispatch` dispatcher login and dashboard
-- `#/driver` driver page (enter the ambulance code)
+- `#/track/<request id>` live tracking for the person (no login)
+- `#/hospital` hospital staff sign-in and requests
+- `#/ambulance/<private token>` the driver's page, opened from the link the hospital sends
+
+On the ambulance page, turn on **Demo: simulate driving** to test tracking on one computer.
 
 ## Notes
 - Browsers only share location on `localhost` or `https://` pages. Deploy over HTTPS.
+- Map tiles: CARTO light (OpenStreetMap data). Routes: the free OSRM demo server (no traffic data; fine for a prototype, not for production).
 - Place search uses OpenStreetMap Nominatim, one request per button press (their usage rules).
 
 ## Structure

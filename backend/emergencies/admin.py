@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import admin
 
 from .models import Ambulance, EmergencyRequest
@@ -5,10 +6,16 @@ from .models import Ambulance, EmergencyRequest
 
 @admin.register(Ambulance)
 class AmbulanceAdmin(admin.ModelAdmin):
-    list_display = ["name", "registration", "provider", "driver_name", "is_active", "location_updated_at"]
-    list_filter = ["is_active", "provider"]
+    list_display = ["name", "registration", "hospital", "driver_name", "is_active", "location_updated_at"]
+    list_filter = ["is_active", "hospital"]
     search_fields = ["name", "registration", "driver_name"]
-    readonly_fields = ["latitude", "longitude", "location_updated_at"]
+    readonly_fields = ["driver_link", "latitude", "longitude", "location_updated_at"]
+
+    @admin.display(description="Driver's private link (send this to the driver)")
+    def driver_link(self, obj):
+        if not obj.pk:
+            return "Save the ambulance first."
+        return f"{settings.FRONTEND_URL}/#/ambulance/{obj.access_code}"
 
 
 @admin.register(EmergencyRequest)

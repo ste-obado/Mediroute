@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status as http
@@ -10,8 +11,10 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
 from rest_framework.views import APIView
 
+from hospitals.models import Hospital
+
 from .models import Ambulance, EmergencyRequest
-from .permissions import IsDispatcher
+from .permissions import IsHospitalStaff, staff_hospital_ids
 from .serializers import (
     AmbulanceStaffSerializer,
     EmergencyCreateSerializer,
@@ -73,9 +76,21 @@ class EmergencyCancelView(APIView):
         return Response(RequesterStatusSerializer(obj).data)
 
 
-# ---------------------------------------------------------------- dispatcher (login)
+# ---------------------------------------------------------------- hospital staff (login)
 
-class DispatcherLoginView(APIView):
+def scope_requests(qs, user):
+    """A hospital only ever sees requests addressed to itself."""
+    ids = staff_hospital_ids(user)
+    return qs if ids is None else qs.filter(hospital_id__in=ids)
+
+
+def scope_ambulances(qs, user):
+    """Its own ambulances, plus independent ones (no hospital set)."""
+    ids = staff_hospital_ids(user)
+    return qs if ids is None else qs.filter(Q(hospital_id__in=ids) | Q(hospital__isnull=True))
+
+
+class HospitalLoginView(APIView):
     """POST /api/auth/login/ {username, password} -> {token}"""
 
     throttle_classes = [ScopedRateThrottle]
@@ -85,19 +100,19 @@ class DispatcherLoginView(APIView):
         user = authenticate(username=request.data.get("username", ""), password=request.data.get("password", ""))
         if not user:
             raise AuthenticationFailed("Wrong username or password.")
-        if not (user.is_staff or user.groups.filter(name="Dispatchers").exists()):
-            return Response({"detail": "This account is not a dispatcher."}, status=http.HTTP_403_FORBIDDEN)
+        if not (user.is_superuser or user.hospitals.exists()):
+            return Response({"detail": "This account is not linked to a hospital."}, status=http.HTTP_403_FORBIDDEN)
         token, _ = Token.objects.get_or_create(user=user)
         return Response({"token": token.key, "username": user.get_username()})
 
 
-class DispatchOverviewView(APIView):
-    """GET /api/dispatch/overview/ : everything the dispatcher screen needs in one call."""
+class HospitalOverviewView(APIView):
+    """GET /api/dispatch/overview/ : everything the hospital screen needs in one call."""
 
-    permission_classes = [IsDispatcher]
+    permission_classes = [IsHospitalStaff]
 
     def get(self, request):
-        base = EmergencyRequest.objects.select_related("hospital", "ambulance")
+        base = scope_requests(EmergencyRequest.objects.select_related("hospital", "ambulance"), request.user)
         active = list(base.filter(status__in=ACTIVE))
         # Waiting requests first, oldest first, so the longest wait is on top.
         active.sort(key=lambda r: (r.status != S.PENDING, r.created_at))
@@ -107,64 +122,74 @@ class DispatchOverviewView(APIView):
             EmergencyRequest.objects.filter(status__in=ON_THE_ROAD, ambulance__isnull=False)
             .values_list("ambulance_id", flat=True)
         )
-        ambulances = Ambulance.objects.filter(is_active=True)
+        ambulances = scope_ambulances(Ambulance.objects.filter(is_active=True), request.user)
+
+        ids = staff_hospital_ids(request.user)
+        names = ["All hospitals"] if ids is None else list(
+            Hospital.objects.filter(id__in=ids).values_list("name", flat=True)
+        )
         return Response({
             "demo_mode": settings.DEMO_MODE,
+            "hospital_names": names,
             "active": StaffRequestSerializer(active, many=True).data,
             "recent": StaffRequestSerializer(recent, many=True).data,
-            "ambulances": AmbulanceStaffSerializer(ambulances, many=True, context={"busy_ids": busy_ids}).data,
+            "ambulances": AmbulanceStaffSerializer(
+                ambulances, many=True, context={"busy_ids": busy_ids, "show_code": True}
+            ).data,
         })
 
 
-class DispatchAssignView(APIView):
+class HospitalAssignView(APIView):
     """POST /api/dispatch/requests/<id>/assign/ {ambulance_id}"""
 
-    permission_classes = [IsDispatcher]
+    permission_classes = [IsHospitalStaff]
 
     def post(self, request, pk):
         ambulance_id = request.data.get("ambulance_id")
         if not ambulance_id:
             raise ValidationError({"ambulance_id": "Choose an ambulance."})
+        mine = scope_requests(EmergencyRequest.objects, request.user)
 
         with transaction.atomic():
-            ambulance = get_object_or_404(Ambulance, pk=ambulance_id, is_active=True)
+            ambulance = get_object_or_404(
+                scope_ambulances(Ambulance.objects.filter(is_active=True), request.user), pk=ambulance_id
+            )
             if EmergencyRequest.objects.filter(ambulance=ambulance, status__in=ON_THE_ROAD).exists():
                 return conflict("That ambulance is already on another request.")
-            # The status filter makes this safe if two dispatchers click at once:
+            # The status filter makes this safe if two staff click at once:
             # only the first update finds a request that is still pending.
-            updated = EmergencyRequest.objects.filter(pk=pk, status=S.PENDING).update(
+            updated = mine.filter(pk=pk, status=S.PENDING).update(
                 status=S.ACCEPTED, ambulance=ambulance, accepted_at=timezone.now()
             )
         if not updated:
-            get_object_or_404(EmergencyRequest, pk=pk)
+            get_object_or_404(mine, pk=pk)
             return conflict("This request is no longer waiting.")
         obj = EmergencyRequest.objects.select_related("hospital", "ambulance").get(pk=pk)
         return Response(StaffRequestSerializer(obj).data)
 
 
-class DispatchDeclineView(APIView):
-    """POST /api/dispatch/requests/<id>/decline/ : no ambulance can go."""
+class HospitalDeclineView(APIView):
+    """POST /api/dispatch/requests/<id>/decline/ : this hospital cannot send an ambulance."""
 
-    permission_classes = [IsDispatcher]
+    permission_classes = [IsHospitalStaff]
 
     def post(self, request, pk):
-        updated = EmergencyRequest.objects.filter(pk=pk, status=S.PENDING).update(
-            status=S.DECLINED, closed_at=timezone.now()
-        )
+        mine = scope_requests(EmergencyRequest.objects, request.user)
+        updated = mine.filter(pk=pk, status=S.PENDING).update(status=S.DECLINED, closed_at=timezone.now())
         if not updated:
-            get_object_or_404(EmergencyRequest, pk=pk)
+            get_object_or_404(mine, pk=pk)
             return conflict("This request is no longer waiting.")
         obj = EmergencyRequest.objects.select_related("hospital", "ambulance").get(pk=pk)
         return Response(StaffRequestSerializer(obj).data)
 
 
-# ---------------------------------------------------------------- driver (ambulance code)
+# ---------------------------------------------------------------- driver (private link token)
 
 def get_ambulance(request):
     code = request.headers.get("X-Driver-Code", "").strip().upper()
     ambulance = Ambulance.objects.filter(access_code=code, is_active=True).first() if code else None
     if not ambulance:
-        raise AuthenticationFailed("Invalid ambulance code.")
+        raise AuthenticationFailed("This ambulance link is not valid. Ask your hospital for a new one.")
     return ambulance
 
 

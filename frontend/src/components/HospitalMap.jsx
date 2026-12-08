@@ -1,24 +1,8 @@
 import { useEffect } from "react";
-import L from "leaflet";
 import { MapContainer, Marker, Polyline, TileLayer, useMap } from "react-leaflet";
+import { TILE_ATTRIBUTION, TILE_OPTIONS, TILE_URL, hospitalIcon, youIcon } from "../mapStyle";
 
 const NAIROBI = [-1.2864, 36.8172];
-
-// Icons are drawn with CSS (see styles.css), so no image files are needed.
-const originIcon = L.divIcon({
-  className: "pin pin-origin",
-  html: "<span></span>",
-  iconSize: [26, 26],
-  iconAnchor: [13, 13],
-});
-
-const hospitalIcon = (selected) =>
-  L.divIcon({
-    className: `pin pin-hospital${selected ? " is-selected" : ""}`,
-    html: "<span>+</span>",
-    iconSize: selected ? [40, 40] : [30, 30],
-    iconAnchor: selected ? [20, 20] : [15, 15],
-  });
 
 // Keeps the view on the patient and the hospitals that matter.
 function FitView({ origin, hospitals, selected, route }) {
@@ -43,16 +27,13 @@ export default function HospitalMap({ origin, hospitals, selected, route, onSele
       zoom={origin ? 14 : 11}
       scrollWheelZoom
     >
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
+      <TileLayer attribution={TILE_ATTRIBUTION} url={TILE_URL} {...TILE_OPTIONS} />
       <FitView origin={origin} hospitals={hospitals} selected={selected} route={route} />
 
       {origin && (
         <Marker
           position={[origin.lat, origin.lng]}
-          icon={originIcon}
+          icon={youIcon}
           draggable
           zIndexOffset={1000}
           eventHandlers={{
@@ -65,11 +46,11 @@ export default function HospitalMap({ origin, hospitals, selected, route, onSele
       )}
 
       {/* Real road route when we have it, otherwise a dashed straight line. */}
-      {route && <Polyline positions={route.coords} pathOptions={{ color: "#c8102e", weight: 6, opacity: 0.9 }} />}
+      {route && <Polyline positions={route.coords} pathOptions={{ color: "#000", weight: 5, opacity: 1 }} />}
       {!route && origin && selected && (
         <Polyline
           positions={[[origin.lat, origin.lng], [selected.latitude, selected.longitude]]}
-          pathOptions={{ color: "#c8102e", weight: 4, dashArray: "8 8" }}
+          pathOptions={{ color: "#000", weight: 3, dashArray: "6 8" }}
         />
       )}
 

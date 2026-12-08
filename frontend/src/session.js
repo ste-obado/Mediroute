@@ -17,6 +17,7 @@ function store(area, key) {
 
 // The request id lets a reload bring the person back to their tracking screen.
 export const activeRequest = store("local", "mediroute.activeRequest");
-// Staff credentials live only as long as the browser tab.
+// Hospital staff sign out when the tab closes. The ambulance link token is remembered
+// on the driver's phone until they end their shift.
 export const dispatcherSession = store("session", "mediroute.dispatcherToken");
-export const driverSession = store("session", "mediroute.driverCode");
+export const driverSession = store("local", "mediroute.driverCode");

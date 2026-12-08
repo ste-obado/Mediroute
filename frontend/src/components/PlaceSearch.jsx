@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { searchPlaces } from "../geocode";
+import { LocateIcon } from "./Icons";
 
 const GEO_MESSAGES = {
-  asking: "Finding your location...",
   denied: "Location is blocked. Search for a place, or allow location in your browser settings.",
   unavailable: "Could not get your location. Search for a place instead.",
   unsupported: "This browser cannot share your location. Search for a place instead.",
@@ -26,7 +26,7 @@ export default function PlaceSearch({ geoState, originLabel, onLocate, onPick })
       setResults(found);
       if (found.length === 0) setMessage("No place found. Try a nearby estate, town or landmark.");
     } catch {
-      setMessage("Place search is not working right now. Use the location button instead.");
+      setMessage("Place search is not working right now. Use the location arrow instead.");
     } finally {
       setBusy(false);
     }
@@ -40,26 +40,31 @@ export default function PlaceSearch({ geoState, originLabel, onLocate, onPick })
 
   return (
     <section className="search" aria-label="Where is the patient?">
-      <button className="btn btn-primary btn-wide" onClick={onLocate} disabled={geoState === "asking"}>
-        {geoState === "asking" ? "Finding your location..." : "Use my current location"}
-      </button>
+      <h1 className="title">Find emergency help</h1>
 
-      <form className="search-form" onSubmit={submit}>
+      <form className="field-box" onSubmit={submit}>
+        <span className="dot" aria-hidden="true" />
         <label className="sr-only" htmlFor="place">Search a town, estate or landmark</label>
         <input
           id="place"
           type="search"
-          placeholder="Or search a town, estate or landmark"
+          placeholder={geoState === "asking" ? "Finding your location..." : "Enter pickup location"}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           autoComplete="off"
         />
-        <button className="btn btn-dark" type="submit" disabled={busy}>
-          {busy ? "Searching..." : "Search"}
+        <button type="button" className="icon-btn" onClick={onLocate} aria-label="Use my current location" disabled={geoState === "asking"}>
+          <LocateIcon />
         </button>
       </form>
 
-      {GEO_MESSAGES[geoState] && geoState !== "asking" && <p className="note note-warn">{GEO_MESSAGES[geoState]}</p>}
+      {query.trim() && (
+        <button className="btn btn-primary btn-wide" onClick={submit} disabled={busy}>
+          {busy ? "Searching..." : "Search"}
+        </button>
+      )}
+
+      {GEO_MESSAGES[geoState] && <p className="note note-warn">{GEO_MESSAGES[geoState]}</p>}
       {message && <p className="note note-warn">{message}</p>}
 
       {results.length > 0 && (
@@ -74,7 +79,7 @@ export default function PlaceSearch({ geoState, originLabel, onLocate, onPick })
 
       {originLabel && (
         <p className="origin-label">
-          Showing hospitals near: <strong>{originLabel}</strong>. Drag the blue pin to move it.
+          Hospitals near <strong>{originLabel}</strong>. Drag the black dot on the map to move it.
         </p>
       )}
     </section>

@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 
@@ -33,6 +34,12 @@ class Hospital(models.Model):
     ambulance_verified = models.BooleanField(
         default=False,
         help_text="True only after a real provider has been confirmed by hand.",
+    )
+
+    # Hospital staff who manage this hospital's emergency requests (they log in).
+    staff = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, blank=True, related_name="hospitals",
+        help_text="Users who can see and assign this hospital's emergency requests.",
     )
 
     # A hospital's details are shown to people in an emergency, so every record

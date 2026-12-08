@@ -76,3 +76,41 @@ export async function fetchRoute(from, to, signal) {
   if (!res.ok) throw new Error(`Routing error ${res.status}`);
   return parseRoute(await res.json());
 }
+
+// ---------- small geometry helpers (also used by the demo driving simulation) ----------
+const R = 6371008.8; // metres
+
+export function distanceMeters(a, b) {
+  const rad = (d) => (d * Math.PI) / 180;
+  const dLat = rad(b[0] - a[0]);
+  const dLng = rad(b[1] - a[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/**
+ * Move `meters` along a polyline. Returns the new point and the part of the line still ahead
+ * (its first element is the new point). At the end of the line it stays on the last point.
+ */
+export function walkAlong(coords, meters) {
+  let left = meters;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const seg = distanceMeters(coords[i], coords[i + 1]);
+    if (seg >= left) {
+      const t = seg === 0 ? 0 : left / seg;
+      const point = [
+        coords[i][0] + (coords[i + 1][0] - coords[i][0]) * t,
+        coords[i][1] + (coords[i + 1][1] - coords[i][1]) * t,
+      ];
+      return { point, rest: [point, ...coords.slice(i + 1)] };
+    }
+    left -= seg;
+  }
+  const last = coords[coords.length - 1];
+  return { point: last, rest: [last] };
+}
+
+/** A point roughly 2.5 km north-east of a location: where the demo ambulance starts from. */
+export function offsetPoint(p) {
+  return { lat: p.lat + 0.016, lng: p.lng + 0.012 };
+}

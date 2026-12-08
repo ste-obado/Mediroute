@@ -1,11 +1,11 @@
 export default function EmergencyBar({ demoMode }) {
   return (
     <header className="top">
-      <div className="emergency-bar">
-        <p className="emergency-text">Life in danger? Call now.</p>
-        <div className="emergency-actions">
-          <a className="btn btn-light" href="tel:999">Call 999</a>
-          <a className="btn btn-light" href="tel:112">Call 112</a>
+      <div className="topbar">
+        <a className="brand" href="#/" aria-label="MediRoute home">MediRoute</a>
+        <div className="topbar-actions">
+          <a className="pill pill-black" href="tel:999">Call 999</a>
+          <a className="pill pill-grey" href="tel:112">112</a>
         </div>
       </div>
       {demoMode && (

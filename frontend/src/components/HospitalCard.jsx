@@ -1,3 +1,5 @@
+import { PhoneIcon } from "./Icons";
+
 export default function HospitalCard({ hospital, onSelect }) {
   const h = hospital;
   return (
@@ -18,14 +20,14 @@ export default function HospitalCard({ hospital, onSelect }) {
             {h.verified ? (
               <span className="badge badge-ok">Details checked</span>
             ) : (
-              <span className="badge badge-warn">Details not checked</span>
+              <span className="badge badge-warn">Not checked</span>
             )}
           </span>
         </span>
       </button>
       {h.phone && (
-        <a className="btn btn-dark card-call" href={`tel:${h.phone}`} aria-label={`Call ${h.name}`}>
-          Call
+        <a className="call-btn" href={`tel:${h.phone}`} aria-label={`Call ${h.name}`}>
+          <PhoneIcon />
         </a>
       )}
     </li>

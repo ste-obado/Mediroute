@@ -1,29 +1,42 @@
 import secrets
 
-from django.contrib.auth.models import Group, User
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.contrib.auth.models import User
+from django.core.management.base import BaseCommand, CommandError
 
 from emergencies.models import Ambulance
+from hospitals.models import Hospital
+
+DEMO_HOSPITAL = "The Nairobi Hospital"
 
 
 class Command(BaseCommand):
-    help = "Create a demo dispatcher login and two demo ambulances (safe to re-run)."
+    help = (
+        "Create a demo hospital-staff login and two demo ambulances for the demo hospital "
+        "(safe to re-run). Run seed_hospitals first."
+    )
 
     def add_arguments(self, parser):
-        parser.add_argument("--password", help="Dispatcher password (random if omitted)")
+        parser.add_argument("--password", help="Hospital login password (random if omitted)")
+        parser.add_argument("--hospital", default=DEMO_HOSPITAL, help="Hospital name to attach the demo to")
 
     def handle(self, *args, **opts):
-        group, _ = Group.objects.get_or_create(name="Dispatchers")
-        user, created = User.objects.get_or_create(username="dispatcher")
+        hospital = Hospital.objects.filter(name=opts["hospital"]).first() or Hospital.objects.first()
+        if not hospital:
+            raise CommandError("No hospitals yet. Run: python manage.py seed_hospitals")
+
+        user, created = User.objects.get_or_create(username="hospital")
         password = opts["password"]
         if created or password:
             password = password or secrets.token_urlsafe(9)
             user.set_password(password)
             user.save()
-            self.stdout.write(self.style.SUCCESS(f"Dispatcher login  ->  username: dispatcher   password: {password}"))
+            self.stdout.write(self.style.SUCCESS(
+                f"Hospital login  ->  username: hospital   password: {password}   ({hospital.name})"
+            ))
         else:
-            self.stdout.write("Dispatcher 'dispatcher' already exists (password unchanged; use --password to reset).")
-        user.groups.add(group)
+            self.stdout.write("User 'hospital' already exists (password unchanged; use --password to reset).")
+        hospital.staff.add(user)
 
         demo = [
             ("Demo Ambulance 1", "DEMO-001", "Amos Demo", "0700000001"),
@@ -34,5 +47,8 @@ class Command(BaseCommand):
                 registration=reg,
                 defaults={"name": name, "provider": "Demo provider", "driver_name": driver, "driver_phone": phone},
             )
-            self.stdout.write(f"{amb.name}  ->  driver code: {amb.access_code}")
-        self.stdout.write("These are DEMO accounts. Never leave demo passwords or codes on a live server.")
+            if amb.hospital_id != hospital.id:
+                amb.hospital = hospital
+                amb.save(update_fields=["hospital"])
+            self.stdout.write(f"{amb.name}  ->  {settings.FRONTEND_URL}/#/ambulance/{amb.access_code}")
+        self.stdout.write("DEMO accounts. Never leave demo passwords or links on a live server.")

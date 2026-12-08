@@ -1,5 +1,6 @@
 import re
 
+from django.utils import timezone
 from rest_framework import serializers
 
 from hospitals.models import Hospital
@@ -50,12 +51,19 @@ class HospitalBriefSerializer(serializers.ModelSerializer):
 class AmbulancePublicSerializer(serializers.ModelSerializer):
     """What the person waiting is allowed to see about the ambulance."""
 
+    location_age_seconds = serializers.SerializerMethodField()
+
     class Meta:
         model = Ambulance
         fields = [
             "name", "registration", "driver_name", "driver_phone",
-            "latitude", "longitude", "location_updated_at",
+            "latitude", "longitude", "location_updated_at", "location_age_seconds",
         ]
+
+    def get_location_age_seconds(self, obj):
+        if not obj.location_updated_at:
+            return None
+        return max(0, int((timezone.now() - obj.location_updated_at).total_seconds()))
 
 
 class RequesterStatusSerializer(serializers.ModelSerializer):
@@ -117,7 +125,15 @@ class AmbulanceStaffSerializer(serializers.ModelSerializer):
         fields = [
             "id", "name", "registration", "provider", "driver_name", "driver_phone",
             "is_active", "busy", "latitude", "longitude", "location_updated_at",
+            "access_code",
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Only hospital staff get the code (to share the driver's private link).
+        if not self.context.get("show_code"):
+            data.pop("access_code", None)
+        return data
 
     def get_busy(self, obj):
         return obj.id in self.context.get("busy_ids", set())

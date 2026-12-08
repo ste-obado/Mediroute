@@ -6,8 +6,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function parseHash(hash) {
   const [first, second] = hash.replace(/^#\/?/, "").split("/");
   if (first === "track" && UUID.test(second || "")) return { name: "track", id: second };
-  if (first === "dispatch") return { name: "dispatch" };
-  if (first === "driver") return { name: "driver" };
+  if (first === "hospital" || first === "dispatch") return { name: "hospital" };
+  if (first === "ambulance" || first === "driver") {
+    return { name: "ambulance", code: /^[A-Za-z2-9]{6,32}$/.test(second || "") ? second.toUpperCase() : null };
+  }
   return { name: "home" };
 }
 

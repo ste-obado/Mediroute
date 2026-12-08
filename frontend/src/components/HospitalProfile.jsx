@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { formatDistance, formatDuration } from "../routing";
 import EmergencyForm from "./EmergencyForm";
+import { PhoneIcon } from "./Icons";
 
 export default function HospitalProfile({ hospital, origin, route, routeState, onBack }) {
   const h = hospital;
@@ -41,7 +42,7 @@ export default function HospitalProfile({ hospital, origin, route, routeState, o
         {h.verified ? (
           <span className="badge badge-ok">Details checked</span>
         ) : (
-          <span className="badge badge-warn">Details not checked</span>
+          <span className="badge badge-warn">Not checked</span>
         )}
       </div>
       {!h.verified && (
@@ -52,11 +53,11 @@ export default function HospitalProfile({ hospital, origin, route, routeState, o
 
       <div className="actions">
         {h.phone ? (
-          <a className="btn btn-dark btn-wide" href={`tel:${h.phone}`}>Call hospital: {h.phone}</a>
+          <a className="btn btn-outline btn-wide" href={`tel:${h.phone}`}><PhoneIcon />Call hospital: {h.phone}</a>
         ) : (
           <p className="note">No phone number added for this hospital yet. Call 999 or 112.</p>
         )}
-        <button className="btn btn-primary btn-wide" onClick={() => setRequesting(true)}>
+        <button className="btn btn-primary btn-wide btn-big" onClick={() => setRequesting(true)}>
           Request ambulance
         </button>
         <button

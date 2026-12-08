@@ -1,4 +1,4 @@
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import User
 from django.core.cache import cache
 from rest_framework.test import APITestCase
 
@@ -15,9 +15,14 @@ class BaseCase(APITestCase):
         self.hospital = Hospital.objects.create(name="Test Hospital", latitude=-1.30, longitude=36.80)
         self.amb1 = Ambulance.objects.create(name="A1", registration="T-1", driver_name="Amos")
         self.amb2 = Ambulance.objects.create(name="A2", registration="T-2")
+        # Hospital staff: linked to self.hospital, so they only manage its requests.
         self.dispatcher = User.objects.create_user("disp", password="s3cret-pass")
-        self.dispatcher.groups.add(Group.objects.create(name="Dispatchers"))
+        self.hospital.staff.add(self.dispatcher)
+        self.amb1.hospital = self.hospital
+        self.amb1.save()
+        # amb2 has no hospital: an independent ambulance any hospital may use.
         self.outsider = User.objects.create_user("nobody", password="s3cret-pass")
+        self.other_hospital = Hospital.objects.create(name="Other Hospital", latitude=-1.31, longitude=36.81)
 
     payload = {
         "pickup_latitude": -1.2864, "pickup_longitude": 36.8172,
@@ -81,7 +86,7 @@ class PublicRequestTests(BaseCase):
         self.assertEqual(self.client.post(f"/api/emergencies/{pid}/cancel/").status_code, 200)
 
 
-class DispatcherTests(BaseCase):
+class HospitalStaffTests(BaseCase):
     def test_login_rules(self):
         bad = self.client.post("/api/auth/login/", {"username": "disp", "password": "wrong"}, format="json")
         self.assertEqual(bad.status_code, 401)
@@ -90,9 +95,7 @@ class DispatcherTests(BaseCase):
 
     def test_overview_requires_login(self):
         self.assertEqual(self.client.get("/api/dispatch/overview/").status_code, 401)
-        token = self.client.post("/api/auth/login/", {"username": "disp", "password": "s3cret-pass"}, format="json").json()["token"]
-        self.client.credentials()
-        # a non-dispatcher with a valid token is still refused
+        # a user not linked to any hospital is refused even with a valid token
         from rest_framework.authtoken.models import Token
         t = Token.objects.create(user=self.outsider)
         r = self.client.get("/api/dispatch/overview/", HTTP_AUTHORIZATION=f"Token {t.key}")
@@ -107,6 +110,9 @@ class DispatcherTests(BaseCase):
         self.assertEqual(len(data["ambulances"]), 2)
         self.assertEqual(data["active"][0]["contact_phone"], "0711111111")  # oldest first
         self.assertIn("emergency_type_label", data["active"][0])
+        self.assertEqual(data["hospital_names"], ["Test Hospital"])
+        # staff get each ambulance's private link token; nobody else does
+        self.assertTrue(all(a["access_code"] for a in data["ambulances"]))
 
     def test_assign_and_conflicts(self):
         self.make_request(contact_phone="0711111111")
@@ -208,3 +214,52 @@ class DriverTests(BaseCase):
         self.assertIsNone(self.client.get("/api/driver/me/", **self.driver()).json()["request"])
         amb = {x["id"]: x for x in self.client.get("/api/dispatch/overview/", **h).json()["ambulances"]}
         self.assertFalse(amb[self.amb1.id]["busy"])
+
+
+class HospitalIsolationTests(BaseCase):
+    def test_staff_only_see_their_own_hospitals_requests(self):
+        self.make_request(contact_phone="0711111111")  # for self.hospital
+        self.make_request(contact_phone="0722222222", hospital=self.other_hospital.id)
+        h = self.login()
+        data = self.client.get("/api/dispatch/overview/", **h).json()
+        self.assertEqual([r["contact_phone"] for r in data["active"]], ["0711111111"])
+
+    def test_staff_cannot_assign_or_decline_another_hospitals_request(self):
+        self.make_request(contact_phone="0722222222", hospital=self.other_hospital.id)
+        foreign = EmergencyRequest.objects.get()
+        h = self.login()
+        r = self.client.post(f"/api/dispatch/requests/{foreign.id}/assign/", {"ambulance_id": self.amb1.id}, format="json", **h)
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(self.client.post(f"/api/dispatch/requests/{foreign.id}/decline/", **h).status_code, 404)
+        foreign.refresh_from_db()
+        self.assertEqual(foreign.status, "pending")
+
+    def test_ambulance_of_another_hospital_cannot_be_used(self):
+        theirs = Ambulance.objects.create(name="Theirs", registration="X-9", hospital=self.other_hospital)
+        self.make_request()
+        req = EmergencyRequest.objects.get()
+        h = self.login()
+        r = self.client.post(f"/api/dispatch/requests/{req.id}/assign/", {"ambulance_id": theirs.id}, format="json", **h)
+        self.assertEqual(r.status_code, 404)
+        ids = [a["id"] for a in self.client.get("/api/dispatch/overview/", **h).json()["ambulances"]]
+        self.assertNotIn(theirs.id, ids)
+        self.assertIn(self.amb1.id, ids)   # own ambulance
+        self.assertIn(self.amb2.id, ids)   # independent ambulance
+
+    def test_superuser_sees_everything(self):
+        User.objects.create_superuser("root", password="s3cret-pass")
+        self.make_request(contact_phone="0711111111")
+        self.make_request(contact_phone="0722222222", hospital=self.other_hospital.id)
+        r = self.client.post("/api/auth/login/", {"username": "root", "password": "s3cret-pass"}, format="json")
+        data = self.client.get("/api/dispatch/overview/", HTTP_AUTHORIZATION=f"Token {r.json()['token']}").json()
+        self.assertEqual(len(data["active"]), 2)
+
+    def test_requester_view_includes_live_position_age(self):
+        pid = self.make_request().json()["public_id"]
+        req = EmergencyRequest.objects.get()
+        self.client.post(f"/api/dispatch/requests/{req.id}/assign/", {"ambulance_id": self.amb1.id}, format="json", **self.login())
+        d = {"HTTP_X_DRIVER_CODE": self.amb1.access_code}
+        self.client.post("/api/driver/location/", {"lat": -1.29, "lng": 36.82}, format="json", **d)
+        amb = self.client.get(f"/api/emergencies/{pid}/").json()["ambulance"]
+        self.assertEqual(amb["latitude"], -1.29)
+        self.assertLess(amb["location_age_seconds"], 5)

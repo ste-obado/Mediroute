@@ -169,3 +169,6 @@ REST_FRAMEWORK = {
 
 # Shown by the frontend until a real ambulance provider is signed up.
 DEMO_MODE = True
+
+# Used to print the drivers' private links (seed_demo and the admin).
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
