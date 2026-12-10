@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchNearby, fetchServices } from "../api";
 import { fetchRoute } from "../routing";
 import EmergencyBar from "../components/EmergencyBar";
@@ -8,9 +8,13 @@ import HospitalMap from "../components/HospitalMap";
 import HospitalCard from "../components/HospitalCard";
 import HospitalProfile from "../components/HospitalProfile";
 import { activeRequest } from "../session";
+import JourneySteps from "../components/JourneySteps";
+import { scrollIntoViewOnPhone } from "../scroll";
 
 export default function HomePage() {
   const activeId = activeRequest.get();
+  const listRef = useRef(null);
+  const scrollNext = useRef(false); // set when the person asks for a new location
   const [origin, setOrigin] = useState(null); // { lat, lng, label }
   const [geoState, setGeoState] = useState("idle"); // idle | asking | ok | denied | unavailable | unsupported
   const [hospitals, setHospitals] = useState([]);
@@ -99,6 +103,7 @@ export default function HomePage() {
   }, [origin, selectedKey]);
 
   const pickPlace = (place) => {
+    scrollNext.current = true;
     setGeoState("idle");
     setSelectedId(null);
     setOrigin({ lat: place.lat, lng: place.lng, label: place.label });
@@ -109,6 +114,19 @@ export default function HomePage() {
     setOrigin({ lat, lng, label: "The pin you placed" });
   };
 
+  const userLocate = () => {
+    scrollNext.current = true;
+    locate();
+  };
+
+  // After the person picks a place (or taps locate), bring the hospital list into view on phones.
+  useEffect(() => {
+    if (scrollNext.current && !loading && hospitals.length > 0) {
+      scrollNext.current = false;
+      scrollIntoViewOnPhone(listRef.current);
+    }
+  }, [loading, hospitals]);
+
   const select = (id) => {
     setSelectedId(id);
     window.scrollTo({ top: 0 }); // on phones, bring the map back into view
@@ -117,6 +135,7 @@ export default function HomePage() {
   return (
     <div className="app">
       <EmergencyBar demoMode={demoMode} />
+      <JourneySteps current={!origin ? 1 : !selected ? 2 : 3} />
 
       {activeId && (
         <a className="active-banner" href={`#/track/${activeId}`}>
@@ -140,7 +159,7 @@ export default function HomePage() {
           <PlaceSearch
             geoState={geoState}
             originLabel={origin?.label}
-            onLocate={locate}
+            onLocate={userLocate}
             onPick={pickPlace}
           />
 
@@ -153,7 +172,7 @@ export default function HomePage() {
               onBack={() => setSelectedId(null)}
             />
           ) : (
-            <>
+            <div ref={listRef} className="scroll-target list-block">
               <Filters services={services} filters={filters} onChange={setFilters} />
 
               <div aria-live="polite">
@@ -185,7 +204,7 @@ export default function HomePage() {
                   ))}
                 </ul>
               )}
-            </>
+            </div>
           )}
 
           <p className="footer-links">

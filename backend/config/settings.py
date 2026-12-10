@@ -21,12 +21,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-g&66j$xa5n12&&=sym9!z3o(a-))rpg#3+^c#v&hyn*sw&wdcy'
+# Set SECRET_KEY, DEBUG and ALLOWED_HOSTS in the environment on a real server.
+SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-insecure-key-change-me")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get("DEBUG", "1") == "1"
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [h for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h]
 
 
 # Application definition
@@ -153,7 +154,7 @@ CORS_ALLOW_HEADERS = list(default_headers) + ["x-driver-code"]
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
-]
+] + [o for o in os.environ.get("CORS_ORIGINS", "").split(",") if o]  # add your deployed frontend address
 
 REST_FRAMEWORK = {
     # Dispatchers log in with a token; the public needs no login at all.
@@ -168,7 +169,27 @@ REST_FRAMEWORK = {
 }
 
 # Shown by the frontend until a real ambulance provider is signed up.
-DEMO_MODE = True
+# True while no real ambulance provider is connected. The app shows a Demo banner and the API says so.
+DEMO_MODE = os.environ.get("DEMO_MODE", "1") == "1"
 
 # Used to print the drivers' private links (seed_demo and the admin).
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
+
+# --- Tracking link, overflow and SMS ---
+# Seconds the tracking link keeps working after the trip ends (arrived, cancelled or declined).
+# After that the link returns "expired" and shows nothing about the patient or the ambulance.
+TRACKING_LINK_GRACE_SECONDS = int(os.environ.get("TRACKING_LINK_GRACE_SECONDS", "600"))
+
+# If a request waits this long and its hospital has no free ambulance, it is passed to the nearest
+# hospital that has one. At most OVERFLOW_MAX_FORWARDS times, within OVERFLOW_RADIUS_KM of the patient.
+OVERFLOW_AFTER_SECONDS = int(os.environ.get("OVERFLOW_AFTER_SECONDS", "45"))
+OVERFLOW_MAX_FORWARDS = 2
+OVERFLOW_RADIUS_KM = 30
+OVERFLOW_MIN_INTERVAL = 3  # the overflow check runs at most this often (seconds)
+
+# How the caller's tracking link is sent: "console" (prints it, for demos), "memory" (tests),
+# or "africastalking" (real SMS; needs AT_USERNAME and AT_API_KEY).
+SMS_BACKEND = os.environ.get("SMS_BACKEND", "console")
+AT_USERNAME = os.environ.get("AT_USERNAME", "")
+AT_API_KEY = os.environ.get("AT_API_KEY", "")
+AT_SANDBOX = os.environ.get("AT_SANDBOX", "1") == "1"

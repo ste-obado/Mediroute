@@ -1,3 +1,5 @@
+> Full system documentation (flow, stack, modules, API) is in the top-level `README.md`.
+
 # MediRoute backend (Django + DRF)
 
 ## Setup

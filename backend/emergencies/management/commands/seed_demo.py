@@ -8,6 +8,7 @@ from emergencies.models import Ambulance
 from hospitals.models import Hospital
 
 DEMO_HOSPITAL = "The Nairobi Hospital"
+SECOND_DEMO_HOSPITAL = "Kenyatta National Hospital"  # receives overflow when the first runs out
 
 
 class Command(BaseCommand):
@@ -51,4 +52,25 @@ class Command(BaseCommand):
                 amb.hospital = hospital
                 amb.save(update_fields=["hospital"])
             self.stdout.write(f"{amb.name}  ->  {settings.FRONTEND_URL}/#/ambulance/{amb.access_code}")
+
+        # A second hospital with one ambulance, so you can watch a request overflow to it.
+        second = Hospital.objects.filter(name=SECOND_DEMO_HOSPITAL).first()
+        if second and second.id != hospital.id:
+            user2, created2 = User.objects.get_or_create(username="hospital2")
+            if created2 or opts["password"]:
+                pw2 = opts["password"] or secrets.token_urlsafe(9)
+                user2.set_password(pw2)
+                user2.save()
+                self.stdout.write(self.style.SUCCESS(
+                    f"Second hospital login  ->  username: hospital2   password: {pw2}   ({second.name})"
+                ))
+            second.staff.add(user2)
+            amb3, _ = Ambulance.objects.get_or_create(
+                registration="DEMO-003",
+                defaults={"name": "Demo Ambulance 3", "provider": "Demo provider", "driver_name": "Joy Demo", "driver_phone": "0700000003"},
+            )
+            if amb3.hospital_id != second.id:
+                amb3.hospital = second
+                amb3.save(update_fields=["hospital"])
+            self.stdout.write(f"{amb3.name}  ->  {settings.FRONTEND_URL}/#/ambulance/{amb3.access_code}")
         self.stdout.write("DEMO accounts. Never leave demo passwords or links on a live server.")

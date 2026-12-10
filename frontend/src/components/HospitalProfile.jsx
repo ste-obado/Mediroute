@@ -45,6 +45,15 @@ export default function HospitalProfile({ hospital, origin, route, routeState, o
           <span className="badge badge-warn">Not checked</span>
         )}
       </div>
+      {h.ambulance_fleet != null && h.free_ambulances === 0 && (
+        <p className="note note-warn">
+          {h.ambulance_fleet === 0
+            ? "This hospital has no ambulance listed."
+            : "All of this hospital's ambulances are busy right now."}{" "}
+          If you request one, your request is passed to the nearest hospital that has an ambulance free. Call 999 if it
+          cannot wait.
+        </p>
+      )}
       {!h.verified && (
         <p className="note note-warn">
           Nobody has checked this hospital's details yet. Confirm by phone before you travel.

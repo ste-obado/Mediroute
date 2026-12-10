@@ -17,6 +17,13 @@ export default function HospitalCard({ hospital, onSelect }) {
           <span className="badges">
             {h.is_24_hours && <span className="badge">Open 24 hours</span>}
             {h.has_emergency_unit && <span className="badge">Emergency unit</span>}
+            {h.ambulance_fleet === 0 ? (
+              <span className="badge badge-warn">No ambulance listed</span>
+            ) : h.free_ambulances > 0 ? (
+              <span className="badge badge-ok">{h.free_ambulances} ambulance{h.free_ambulances > 1 ? "s" : ""} free</span>
+            ) : h.ambulance_fleet > 0 ? (
+              <span className="badge badge-warn">All ambulances busy</span>
+            ) : null}
             {h.verified ? (
               <span className="badge badge-ok">Details checked</span>
             ) : (

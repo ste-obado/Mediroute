@@ -13,7 +13,9 @@ from rest_framework.views import APIView
 
 from hospitals.models import Hospital
 
-from .models import Ambulance, EmergencyRequest
+from .capacity import alternatives_near, capacity_for, forward_request, free_for, run_overflow
+from .models import Ambulance, EmergencyRequest, generate_access_code
+from .notifications import notify_dispatched
 from .permissions import IsHospitalStaff, staff_hospital_ids
 from .serializers import (
     AmbulanceStaffSerializer,
@@ -58,9 +60,19 @@ class EmergencyStatusView(APIView):
     """GET /api/emergencies/<public_id>/ : the requester follows their request."""
 
     def get(self, request, public_id):
+        run_overflow()  # pass the request on if its hospital has run out of ambulances
         obj = get_object_or_404(
-            EmergencyRequest.objects.select_related("hospital", "ambulance"), public_id=public_id
+            EmergencyRequest.objects.select_related("hospital", "ambulance", "original_hospital"),
+            public_id=public_id,
         )
+        # The tracking link dies a little while after the trip ends, and shows nothing afterwards.
+        if obj.status not in ACTIVE and obj.closed_at:
+            age = (timezone.now() - obj.closed_at).total_seconds()
+            if age > settings.TRACKING_LINK_GRACE_SECONDS:
+                return Response(
+                    {"detail": "This tracking link has expired.", "expired": True},
+                    status=http.HTTP_410_GONE,
+                )
         return Response(RequesterStatusSerializer(obj).data)
 
 
@@ -112,11 +124,23 @@ class HospitalOverviewView(APIView):
     permission_classes = [IsHospitalStaff]
 
     def get(self, request):
-        base = scope_requests(EmergencyRequest.objects.select_related("hospital", "ambulance"), request.user)
+        run_overflow()
+        base = scope_requests(
+            EmergencyRequest.objects.select_related("hospital", "ambulance", "original_hospital"), request.user
+        )
         active = list(base.filter(status__in=ACTIVE))
-        # Waiting requests first, oldest first, so the longest wait is on top.
-        active.sort(key=lambda r: (r.status != S.PENDING, r.created_at))
+        # Waiting requests first; among those the most serious first, then the longest wait.
+        active.sort(key=lambda r: (r.status != S.PENDING, r.priority, r.created_at))
         recent = list(base.exclude(status__in=ACTIVE)[:10])
+
+        # For waiting requests whose hospital has no free ambulance, list nearby hospitals that do.
+        waiting = [r for r in active if r.status == S.PENDING]
+        own, shared = capacity_for({r.hospital_id for r in waiting})
+        alternatives = {
+            r.id: alternatives_near(r.pickup_latitude, r.pickup_longitude, {r.hospital_id})
+            for r in waiting
+            if free_for(r.hospital_id, own, shared) == 0
+        }
 
         busy_ids = set(
             EmergencyRequest.objects.filter(status__in=ON_THE_ROAD, ambulance__isnull=False)
@@ -125,13 +149,17 @@ class HospitalOverviewView(APIView):
         ambulances = scope_ambulances(Ambulance.objects.filter(is_active=True), request.user)
 
         ids = staff_hospital_ids(request.user)
-        names = ["All hospitals"] if ids is None else list(
-            Hospital.objects.filter(id__in=ids).values_list("name", flat=True)
-        )
+        mine = Hospital.objects.all() if ids is None else Hospital.objects.filter(id__in=ids)
+        names = ["All hospitals"] if ids is None else list(mine.values_list("name", flat=True))
         return Response({
             "demo_mode": settings.DEMO_MODE,
+            "overflow_after_seconds": settings.OVERFLOW_AFTER_SECONDS,
             "hospital_names": names,
-            "active": StaffRequestSerializer(active, many=True).data,
+            # Shown as labelled pins on the hospital's map.
+            "hospitals": [
+                {"id": h.id, "name": h.name, "latitude": h.latitude, "longitude": h.longitude} for h in mine
+            ],
+            "active": StaffRequestSerializer(active, many=True, context={"alternatives": alternatives}).data,
             "recent": StaffRequestSerializer(recent, many=True).data,
             "ambulances": AmbulanceStaffSerializer(
                 ambulances, many=True, context={"busy_ids": busy_ids, "show_code": True}
@@ -165,6 +193,9 @@ class HospitalAssignView(APIView):
             get_object_or_404(mine, pk=pk)
             return conflict("This request is no longer waiting.")
         obj = EmergencyRequest.objects.select_related("hospital", "ambulance").get(pk=pk)
+        # Automatically text the caller their live-tracking link. A failed SMS never blocks the dispatch.
+        notify_dispatched(obj)
+        obj.refresh_from_db()
         return Response(StaffRequestSerializer(obj).data)
 
 
@@ -181,6 +212,53 @@ class HospitalDeclineView(APIView):
             return conflict("This request is no longer waiting.")
         obj = EmergencyRequest.objects.select_related("hospital", "ambulance").get(pk=pk)
         return Response(StaffRequestSerializer(obj).data)
+
+
+class HospitalForwardView(APIView):
+    """POST /api/dispatch/requests/<id>/forward/ {hospital_id}
+    Hand a waiting request to a nearby hospital that still has a free ambulance."""
+
+    permission_classes = [IsHospitalStaff]
+
+    def post(self, request, pk):
+        target_id = request.data.get("hospital_id")
+        if not target_id:
+            raise ValidationError({"hospital_id": "Choose a hospital."})
+        mine = scope_requests(EmergencyRequest.objects, request.user)
+        emergency = get_object_or_404(mine, pk=pk)
+        if emergency.status != S.PENDING:
+            return conflict("This request is no longer waiting.")
+        try:
+            target_id = int(target_id)
+        except (TypeError, ValueError):
+            raise ValidationError({"hospital_id": "Choose a hospital."})
+        target = get_object_or_404(Hospital, pk=target_id)
+        if target.id == emergency.hospital_id:
+            return conflict("The request is already at that hospital.")
+        if not target.staff.exists():
+            return conflict("Nobody is signed up to receive requests at that hospital.")
+        own, _ = capacity_for([target.id])
+        if own.get(target.id, (0, 0))[1] == 0:
+            return conflict("That hospital has no free ambulance either.")
+        if not forward_request(emergency, target.id):
+            return conflict("This request is no longer waiting.")
+        obj = EmergencyRequest.objects.select_related("hospital", "ambulance", "original_hospital").get(pk=pk)
+        return Response(StaffRequestSerializer(obj).data)
+
+
+class AmbulanceResetLinkView(APIView):
+    """POST /api/dispatch/ambulances/<id>/reset-link/
+    Makes the old private link stop working (lost phone, driver left) and returns the new code."""
+
+    permission_classes = [IsHospitalStaff]
+
+    def post(self, request, pk):
+        ambulance = get_object_or_404(scope_ambulances(Ambulance.objects.all(), request.user), pk=pk)
+        if EmergencyRequest.objects.filter(ambulance=ambulance, status__in=ON_THE_ROAD).exists():
+            return conflict("This ambulance is on a call. Reset its link when the call has ended.")
+        ambulance.access_code = generate_access_code()
+        ambulance.save(update_fields=["access_code"])
+        return Response({"id": ambulance.id, "access_code": ambulance.access_code})
 
 
 # ---------------------------------------------------------------- driver (private link token)

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
-import { MapContainer, Marker, Polyline, TileLayer, useMap } from "react-leaflet";
-import { TILE_ATTRIBUTION, TILE_OPTIONS, TILE_URL, hospitalIcon, youIcon } from "../mapStyle";
+import { Marker, Polyline, Tooltip, useMap } from "react-leaflet";
+import { hospitalIcon, youIcon } from "../mapStyle";
+import MapShell from "./MapShell";
 
 const NAIROBI = [-1.2864, 36.8172];
 
@@ -14,20 +15,14 @@ function FitView({ origin, hospitals, selected, route }) {
     else if (selected) points.push([selected.latitude, selected.longitude]);
     else hospitals.slice(0, 3).forEach((h) => points.push([h.latitude, h.longitude]));
     if (points.length === 1) map.setView(points[0], 14);
-    else map.fitBounds(points, { padding: [40, 40], maxZoom: 15 });
+    else map.fitBounds(points, { padding: [50, 50], maxZoom: 15 });
   }, [map, origin, hospitals, selected, route]);
   return null;
 }
 
 export default function HospitalMap({ origin, hospitals, selected, route, onSelect, onMoveOrigin }) {
   return (
-    <MapContainer
-      className="map"
-      center={origin ? [origin.lat, origin.lng] : NAIROBI}
-      zoom={origin ? 14 : 11}
-      scrollWheelZoom
-    >
-      <TileLayer attribution={TILE_ATTRIBUTION} url={TILE_URL} {...TILE_OPTIONS} />
+    <MapShell center={origin ? [origin.lat, origin.lng] : NAIROBI} zoom={origin ? 14 : 11}>
       <FitView origin={origin} hospitals={hospitals} selected={selected} route={route} />
 
       {origin && (
@@ -54,15 +49,23 @@ export default function HospitalMap({ origin, hospitals, selected, route, onSele
         />
       )}
 
-      {hospitals.map((h) => (
-        <Marker
-          key={h.id}
-          position={[h.latitude, h.longitude]}
-          icon={hospitalIcon(selected?.id === h.id)}
-          title={h.name}
-          eventHandlers={{ click: () => onSelect(h.id) }}
-        />
-      ))}
-    </MapContainer>
+      {/* The three nearest hospitals and the chosen one always show their names; the rest on hover. */}
+      {hospitals.map((h, i) => {
+        const isSelected = selected?.id === h.id;
+        return (
+          <Marker
+            key={h.id}
+            position={[h.latitude, h.longitude]}
+            icon={hospitalIcon(isSelected)}
+            zIndexOffset={isSelected ? 500 : 0}
+            eventHandlers={{ click: () => onSelect(h.id) }}
+          >
+            <Tooltip className="map-label" direction="right" offset={[16, 0]} permanent={isSelected || (!selected && i < 3)}>
+              {h.name}
+            </Tooltip>
+          </Marker>
+        );
+      })}
+    </MapShell>
   );
 }

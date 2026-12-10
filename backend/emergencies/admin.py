@@ -20,7 +20,7 @@ class AmbulanceAdmin(admin.ModelAdmin):
 
 @admin.register(EmergencyRequest)
 class EmergencyRequestAdmin(admin.ModelAdmin):
-    list_display = ["id", "status", "emergency_type", "hospital", "ambulance", "contact_phone", "created_at"]
+    list_display = ["id", "status", "emergency_type", "hospital", "ambulance", "forward_count", "contact_phone", "created_at"]
     list_filter = ["status", "emergency_type", "is_demo"]
     search_fields = ["contact_phone", "public_id"]
-    readonly_fields = ["public_id", "created_at", "accepted_at", "picked_up_at", "completed_at", "closed_at"]
+    readonly_fields = ["public_id", "created_at", "accepted_at", "picked_up_at", "completed_at", "closed_at", "forwarded_at", "tracking_sent_at"]

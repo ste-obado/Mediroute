@@ -1,3 +1,5 @@
+> Full system documentation (flow, stack, modules, API) is in the top-level `README.md`.
+
 # MediRoute frontend (React + Vite)
 
 ## Run (two terminals)
@@ -24,7 +26,8 @@ On the ambulance page, turn on **Demo: simulate driving** to test tracking on on
 
 ## Notes
 - Browsers only share location on `localhost` or `https://` pages. Deploy over HTTPS.
-- Map tiles: CARTO light (OpenStreetMap data). Routes: the free OSRM demo server (no traffic data; fine for a prototype, not for production).
+- Map backgrounds need no account or key: Esri light grey (default), Esri streets, OpenStreetMap. Use the **Map:** button on the map to switch; your choice is remembered. (CARTO's free tiles now require an API key, so they are not used.)
+- Routes: the free OSRM demo server (no traffic data; fine for a prototype, not for production).
 - Place search uses OpenStreetMap Nominatim, one request per button press (their usage rules).
 
 ## Structure

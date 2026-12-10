@@ -12,6 +12,8 @@ urlpatterns = [
     path("dispatch/overview/", views.HospitalOverviewView.as_view()),
     path("dispatch/requests/<int:pk>/assign/", views.HospitalAssignView.as_view()),
     path("dispatch/requests/<int:pk>/decline/", views.HospitalDeclineView.as_view()),
+    path("dispatch/requests/<int:pk>/forward/", views.HospitalForwardView.as_view()),
+    path("dispatch/ambulances/<int:pk>/reset-link/", views.AmbulanceResetLinkView.as_view()),
     # ambulance driver
     path("driver/me/", views.DriverMeView.as_view()),
     path("driver/location/", views.DriverLocationView.as_view()),

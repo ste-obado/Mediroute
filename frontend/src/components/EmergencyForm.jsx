@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createEmergency, errorMessage } from "../api";
 import { activeRequest } from "../session";
 import { go } from "../router";
+import { focusPanelTop } from "../scroll";
 
 const TYPES = [
   ["accident", "Accident or injury"],
@@ -47,6 +48,11 @@ export default function EmergencyForm({ hospital, origin, onBack }) {
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+
+  // Bring the form, then the confirm screen, into view as the person moves through the steps.
+  useEffect(() => {
+    focusPanelTop();
+  }, [step]);
 
   const cleanPhone = phone.replace(/[\s\-()]/g, "");
 

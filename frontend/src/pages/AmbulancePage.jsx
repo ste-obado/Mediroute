@@ -97,7 +97,7 @@ export default function AmbulancePage({ code: linkCode }) {
 
   const job = me?.request;
   const pickup = job ? { lat: job.pickup_latitude, lng: job.pickup_longitude } : null;
-  const hospital = job ? { lat: job.hospital.latitude, lng: job.hospital.longitude } : null;
+  const hospital = job ? { lat: job.hospital.latitude, lng: job.hospital.longitude, name: job.hospital.name } : null;
   const target = job ? (job.status === "accepted" ? pickup : hospital) : null;
 
   const nav = useLiveRoute({
@@ -197,6 +197,8 @@ export default function AmbulancePage({ code: linkCode }) {
             hospital={job ? hospital : null}
             ambulance={pos}
             route={route?.coords}
+            routeLabel={route ? `${formatDuration(route.durationMin)} - ${route.distanceKm.toFixed(1)} km` : null}
+            pickupLabel="Patient"
             showPickup={!!job && job.status === "accepted"}
             fitKey={job ? `${job.id}:${job.status}:${pos ? "pos" : "none"}` : "none"}
           />

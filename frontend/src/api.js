@@ -100,3 +100,11 @@ export const driverSendLocation = (c, lat, lng) =>
   request("POST", "/driver/location/", { headers: code(c), body: { lat, lng } });
 export const driverAdvance = (c, action) =>
   request("POST", "/driver/advance/", { headers: code(c), body: { action } });
+
+export const dispatchForward = (token, requestId, hospitalId) =>
+  request("POST", `/dispatch/requests/${requestId}/forward/`, {
+    headers: bearer(token),
+    body: { hospital_id: hospitalId },
+  });
+export const dispatchResetLink = (token, ambulanceId) =>
+  request("POST", `/dispatch/ambulances/${ambulanceId}/reset-link/`, { headers: bearer(token) });

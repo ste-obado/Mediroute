@@ -4,6 +4,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.generics import ListAPIView, RetrieveAPIView
 from rest_framework.response import Response
 
+from emergencies.capacity import capacity_for
+
 from .geo import bounding_box, haversine_km, rough_eta_minutes
 from .models import Hospital, Service
 from .serializers import HospitalSerializer, ServiceSerializer
@@ -31,6 +33,15 @@ def _parse_coords(params, required=True):
     if not -180 <= lng <= 180:
         raise ValidationError({"lng": "Must be between -180 and 180."})
     return lat, lng
+
+
+def _attach_capacity(hospitals):
+    """Adds ambulance_fleet and free_ambulances (own plus shared ambulances) to each hospital."""
+    own, (shared_fleet, shared_free) = capacity_for([h.id for h in hospitals])
+    for h in hospitals:
+        fleet, free = own.get(h.id, (0, 0))
+        h.ambulance_fleet = fleet + shared_fleet
+        h.free_ambulances = free + shared_free
 
 
 def _annotate(hospital, lat, lng):
@@ -80,7 +91,9 @@ class NearbyHospitalsView(ListAPIView):
         hospitals = [_annotate(h, lat, lng) for h in qs.distinct()]
         hospitals = [h for h in hospitals if h.distance_km <= radius]
         hospitals.sort(key=lambda h: h.distance_km)
-        data = self.get_serializer(hospitals[:limit], many=True).data
+        hospitals = hospitals[:limit]
+        _attach_capacity(hospitals)
+        data = self.get_serializer(hospitals, many=True).data
         return Response({
             "count": len(data),
             "origin": {"lat": lat, "lng": lng},
@@ -100,6 +113,7 @@ class HospitalDetailView(RetrieveAPIView):
         lat, lng = _parse_coords(request.query_params, required=False)
         if lat is not None:
             _annotate(hospital, lat, lng)
+        _attach_capacity([hospital])
         return Response(self.get_serializer(hospital).data)
 
 

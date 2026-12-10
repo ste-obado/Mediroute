@@ -1,10 +1,29 @@
 import L from "leaflet";
 
-// A light grey map (CARTO "Positron", built on OpenStreetMap data) to match the black-and-white design.
-export const TILE_URL = "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png";
-export const TILE_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
-export const TILE_OPTIONS = { subdomains: "abcd", maxZoom: 20 };
+// Map backgrounds that need NO account or API key. The first is a light grey street map that
+// matches the black-and-white design. If a source keeps failing the map moves to the next one,
+// and the person can also switch by hand with the "Change map" button.
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
+export const PROVIDERS = [
+  {
+    name: "Light grey",
+    attribution: "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ",
+    layers: [
+      { url: `${ESRI}/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, options: { maxNativeZoom: 16, maxZoom: 19 } },
+      { url: `${ESRI}/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, options: { maxNativeZoom: 16, maxZoom: 19 } }, // street and place names
+    ],
+  },
+  {
+    name: "Streets",
+    attribution: "Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS, and others",
+    layers: [{ url: `${ESRI}/World_Street_Map/MapServer/tile/{z}/{y}/{x}`, options: { maxNativeZoom: 19, maxZoom: 19 } }],
+  },
+  {
+    name: "OpenStreetMap",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    layers: [{ url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", options: { maxZoom: 19 } }],
+  },
+];
 
 const make = (cls, html, size) =>
   L.divIcon({ className: `pin ${cls}`, html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
@@ -24,3 +43,6 @@ export const ambulanceIcon = make("pin-ambulance", `<span>${AMBULANCE_SVG}</span
 // Dispatch map: a request waiting for an ambulance.
 export const requestIcon = make("pin-request", "<span>!</span>", 34);
 export const requestOnRoadIcon = make("pin-request-road", "<span>!</span>", 28);
+
+// An invisible pin used only to hang a text label on a point of the map (for example the route's ETA).
+export const labelAnchor = L.divIcon({ className: "pin-none", html: "", iconSize: [1, 1], iconAnchor: [0, 0] });

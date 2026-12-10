@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, dispatchAssign, dispatchDecline, dispatchOverview, dispatcherLogin, errorMessage } from "../api";
+import { ApiError, dispatchAssign, dispatchDecline, dispatchForward, dispatchOverview, dispatchResetLink, dispatcherLogin, errorMessage } from "../api";
 import { dispatcherSession } from "../session";
+import { formatDuration } from "../routing";
+import { useLiveRoute } from "../useLiveRoute";
 import EmergencyBar from "../components/EmergencyBar";
 import DispatchMap from "../components/DispatchMap";
 
@@ -73,13 +75,13 @@ function LoginForm({ onLoggedIn, notice }) {
   );
 }
 
-function CopyLink({ code }) {
+function CopyButton({ text, label, doneLabel = "Copied" }) {
   const [state, setState] = useState("idle"); // idle | copied | manual
-  const link = `${window.location.origin}/#/ambulance/${code}`;
 
-  async function copy() {
+  async function copy(e) {
+    e.stopPropagation();
     try {
-      await navigator.clipboard.writeText(link);
+      await navigator.clipboard.writeText(text);
       setState("copied");
       setTimeout(() => setState("idle"), 2500);
     } catch {
@@ -89,17 +91,57 @@ function CopyLink({ code }) {
 
   return (
     <>
-      <button className="btn btn-outline" onClick={copy}>{state === "copied" ? "Link copied" : "Copy driver link"}</button>
-      {state === "manual" && <input className="link-input" readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Driver link" />}
+      <button className="btn btn-outline btn-sm" onClick={copy}>{state === "copied" ? doneLabel : label}</button>
+      {state === "manual" && (
+        <input className="link-input" readOnly value={text} onClick={(e) => e.stopPropagation()} onFocus={(e) => e.target.select()} aria-label={label} />
+      )}
     </>
   );
 }
 
-function PendingCard({ req, ambulances, token, onChanged }) {
+// The driver's private link. "Reset" makes the old link stop working (lost phone, driver left).
+function DriverLink({ ambulance, token, onChanged }) {
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState("");
+  const link = `${window.location.origin}/#/ambulance/${ambulance.access_code}`;
+
+  async function reset() {
+    setError("");
+    try {
+      await dispatchResetLink(token, ambulance.id);
+      onChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+    setConfirming(false);
+  }
+
+  return (
+    <>
+      <div className="rrow-actions">
+        <CopyButton text={link} label="Copy driver link" doneLabel="Link copied" />
+        {!confirming && <button className="btn btn-outline btn-sm" onClick={() => setConfirming(true)}>Reset link</button>}
+        {confirming && (
+          <>
+            <span className="small">The old link will stop working.</span>
+            <button className="btn btn-primary btn-sm" onClick={reset}>Reset</button>
+            <button className="btn btn-outline btn-sm" onClick={() => setConfirming(false)}>Keep</button>
+          </>
+        )}
+      </div>
+      {error && <p className="note note-warn" role="alert">{error}</p>}
+    </>
+  );
+}
+
+function RequestRow({ req, ambulances, token, selected, isNext, onSelect, onChanged }) {
   const free = ambulances.filter((a) => !a.busy);
   const [ambulanceId, setAmbulanceId] = useState("");
+  const [forwardId, setForwardId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const isWaiting = req.status === "pending";
+  const smsText = `MediRoute: your ambulance is on the way. Track it live: ${req.tracking_url}`;
 
   async function run(action) {
     setBusy(true);
@@ -115,33 +157,72 @@ function PendingCard({ req, ambulances, token, onChanged }) {
   }
 
   return (
-    <li className="req req-pending">
-      <div className="req-head">
-        <strong>{req.emergency_type_label}</strong>
-        <span className="wait">Waiting {minutes(req.seconds_waiting)}</span>
+    <li
+      className={`rrow${selected ? " is-selected" : ""}${isWaiting ? " is-waiting" : ""}`}
+      onClick={() => onSelect(req.id)}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onSelect(req.id);
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selected}
+    >
+      <div className="rrow-top">
+        <span className="rtype">
+          {req.emergency_type_label}
+          {req.priority === 1 && <span className="tag tag-dark tag-gap">Critical</span>}
+          {req.priority === 2 && <span className="tag tag-gap">Urgent</span>}
+          {isNext && <span className="tag tag-gap">Next</span>}
+        </span>
+        {isWaiting ? <span className="rwait">Waiting {minutes(req.seconds_waiting)}</span> : <span className="tag">{req.status_label}</span>}
       </div>
-      <p>
-        {req.casualties} hurt, patient: {req.conscious_label.toLowerCase()}.
+      <p className="rrow-meta">
+        {req.casualties} hurt - {req.conscious_label.toLowerCase()} -{" "}
+        <a href={`tel:${req.contact_phone}`} onClick={(e) => e.stopPropagation()}>{req.contact_phone}</a>
       </p>
-      {req.description && <p className="muted">"{req.description}"</p>}
-      <p>
-        Caller: <a href={`tel:${req.contact_phone}`}>{req.contact_phone}</a>
-        {" - "}pickup {req.pickup_latitude.toFixed(4)}, {req.pickup_longitude.toFixed(4)}
-      </p>
-      <div className="req-actions">
-        <select value={ambulanceId} onChange={(e) => setAmbulanceId(e.target.value)} aria-label="Choose an ambulance">
-          <option value="">{free.length ? "Choose an ambulance" : "No free ambulance"}</option>
-          {free.map((a) => (
-            <option key={a.id} value={a.id}>{a.name} ({a.registration})</option>
-          ))}
-        </select>
-        <button className="btn btn-primary" disabled={busy || !ambulanceId} onClick={() => run(() => dispatchAssign(token, req.id, Number(ambulanceId)))}>
-          Send ambulance
-        </button>
-        <button className="btn btn-outline" disabled={busy} onClick={() => run(() => dispatchDecline(token, req.id))}>
-          Cannot send
-        </button>
-      </div>
+      {req.description && <p className="rrow-note">"{req.description}"</p>}
+      {req.original_hospital_name && <p className="rrow-meta">Passed on from {req.original_hospital_name}</p>}
+      {!isWaiting && <p className="rrow-meta">{req.ambulance_name} to {req.hospital.name}</p>}
+      {!isWaiting && (
+        <div className="rrow-actions" onClick={(e) => e.stopPropagation()}>
+          <span className="tag">{req.tracking_sent_at ? "Tracking link texted to caller" : "Link not sent"}</span>
+          <CopyButton text={req.tracking_url} label="Copy tracking link" doneLabel="Link copied" />
+          <a className="btn btn-outline btn-sm" href={`sms:${req.contact_phone}?&body=${encodeURIComponent(smsText)}`}>Text it</a>
+        </div>
+      )}
+
+      {isWaiting && (
+        <div className="rrow-actions" onClick={(e) => e.stopPropagation()}>
+          <select value={ambulanceId} onChange={(e) => setAmbulanceId(e.target.value)} aria-label="Choose an ambulance">
+            <option value="">{free.length ? "Choose ambulance" : "No free ambulance"}</option>
+            {free.map((a) => (
+              <option key={a.id} value={a.id}>{a.name} ({a.registration})</option>
+            ))}
+          </select>
+          <button className="btn btn-primary btn-sm" disabled={busy || !ambulanceId} onClick={() => run(() => dispatchAssign(token, req.id, Number(ambulanceId)))}>
+            Send
+          </button>
+          <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => run(() => dispatchDecline(token, req.id))}>
+            Cannot send
+          </button>
+        </div>
+      )}
+      {isWaiting && req.alternatives?.length > 0 && (
+        <div className="rrow-actions" onClick={(e) => e.stopPropagation()}>
+          <select value={forwardId} onChange={(e) => setForwardId(e.target.value)} aria-label="Forward to another hospital">
+            <option value="">No free ambulance here. Forward to...</option>
+            {req.alternatives.map((a) => (
+              <option key={a.id} value={a.id}>{a.name} - {a.distance_km} km - {a.free_ambulances} free</option>
+            ))}
+          </select>
+          <button className="btn btn-outline btn-sm" disabled={busy || !forwardId} onClick={() => run(() => dispatchForward(token, req.id, Number(forwardId)))}>
+            Forward
+          </button>
+        </div>
+      )}
       {error && <p className="note note-warn" role="alert">{error}</p>}
     </li>
   );
@@ -153,6 +234,8 @@ export default function HospitalPage() {
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState(false);
   const [tick, setTick] = useState(0);
+  const [tab, setTab] = useState("requests"); // requests | ambulances
+  const [selectedId, setSelectedId] = useState(null);
   const seenPending = useRef(null);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);
@@ -195,6 +278,20 @@ export default function HospitalPage() {
 
   const waiting = overview?.active.filter((r) => r.status === "pending") ?? [];
   const onRoad = overview?.active.filter((r) => r.status !== "pending") ?? [];
+  const freeCount = overview ? overview.ambulances.filter((a) => !a.busy).length : 0;
+
+  // The request picked in the list: draw the ambulance's road route to it on the map.
+  const selectedReq = overview?.active.find((r) => r.id === selectedId) ?? null;
+  const selAmb = selectedReq?.ambulance_id ? overview.ambulances.find((a) => a.id === selectedReq.ambulance_id) : null;
+  const ambPos = selAmb && selAmb.latitude != null ? { lat: selAmb.latitude, lng: selAmb.longitude } : null;
+  const target = !selectedReq
+    ? null
+    : selectedReq.status === "accepted"
+      ? { lat: selectedReq.pickup_latitude, lng: selectedReq.pickup_longitude }
+      : selectedReq.status === "picked_up"
+        ? { lat: selectedReq.hospital.latitude, lng: selectedReq.hospital.longitude }
+        : null;
+  const live = useLiveRoute({ from: ambPos, to: target, legKey: `${selectedId}:${selectedReq?.status}` });
 
   // Show the number of waiting requests in the browser tab.
   useEffect(() => {
@@ -219,72 +316,105 @@ export default function HospitalPage() {
   return (
     <div className="app">
       <EmergencyBar demoMode={overview?.demo_mode ?? true} />
-      <main className="page wide">
-        <div className="page-head">
-          <div>
-            <h1 className="title">Emergency requests</h1>
-            {overview && <p className="muted">{overview.hospital_names.join(", ")}</p>}
+      <main className="main">
+        <section className="map-wrap" aria-label="Map of requests and ambulances">
+          {overview && (
+            <DispatchMap
+              waiting={waiting}
+              onRoad={onRoad}
+              ambulances={overview.ambulances}
+              hospitals={overview.hospitals}
+              selectedId={selectedId}
+              route={live.route?.coords}
+              routeLabel={live.route ? `${formatDuration(live.route.durationMin)} - ${live.route.distanceKm.toFixed(1)} km` : null}
+              onSelect={(id) => { setSelectedId(id); setTab("requests"); }}
+            />
+          )}
+        </section>
+
+        <section className="panel dash">
+          <div className="page-head">
+            <div>
+              <h1 className="title title-sm">Emergency requests</h1>
+              {overview && <p className="muted">{overview.hospital_names.join(", ")}</p>}
+            </div>
+            <button className="btn btn-outline btn-sm" onClick={logout}>Sign out</button>
           </div>
-          <button className="btn btn-outline" onClick={logout}>Sign out</button>
-        </div>
-        {problem && <p className="note note-warn" role="status">Connection lost. Trying again...</p>}
-        {!overview && <p className="empty">Loading...</p>}
 
-        {overview && (
-          <div className="dispatch-grid">
-            <section>
-              <h2>Waiting ({waiting.length})</h2>
-              {waiting.length === 0 && <p className="empty">No requests waiting.</p>}
-              <ul className="reqs">
-                {waiting.map((r) => (
-                  <PendingCard key={r.id} req={r} ambulances={overview.ambulances} token={token} onChanged={refresh} />
-                ))}
-              </ul>
+          {problem && <p className="note note-warn" role="status">Connection lost. Trying again...</p>}
+          {!overview && <p className="empty">Loading...</p>}
 
-              <h2>On the road ({onRoad.length})</h2>
-              {onRoad.length === 0 && <p className="empty">No ambulances on a call.</p>}
-              <ul className="reqs">
-                {onRoad.map((r) => (
-                  <li className="req" key={r.id}>
-                    <div className="req-head">
-                      <strong>{r.emergency_type_label}</strong>
-                      <span className="badge">{r.status_label}</span>
-                    </div>
-                    <p>{r.ambulance_name} to {r.hospital.name}. Caller: <a href={`tel:${r.contact_phone}`}>{r.contact_phone}</a></p>
-                  </li>
-                ))}
-              </ul>
-            </section>
+          {overview && (
+            <>
+              <dl className="stats">
+                <div><dd>{waiting.length}</dd><dt>Waiting</dt></div>
+                <div><dd>{onRoad.length}</dd><dt>On the road</dt></div>
+                <div><dd>{freeCount}/{overview.ambulances.length}</dd><dt>Ambulances free</dt></div>
+              </dl>
 
-            <section>
-              <DispatchMap waiting={waiting} onRoad={onRoad} ambulances={overview.ambulances} />
-              <h2>Your ambulances</h2>
-              {overview.ambulances.length === 0 && <p className="empty">No ambulances added yet. Add them in the admin site.</p>}
-              <ul className="reqs">
-                {overview.ambulances.map((a) => (
-                  <li className="req" key={a.id}>
-                    <div className="req-head">
-                      <strong>{a.name}</strong>
-                      <span className={`badge ${a.busy ? "badge-warn" : "badge-ok"}`}>{a.busy ? "On a call" : "Free"}</span>
-                    </div>
-                    <p className="muted">{a.registration} - driver {a.driver_name || "not set"} - location {ago(a.location_updated_at)}</p>
-                    <div className="req-actions"><CopyLink code={a.access_code} /></div>
-                  </li>
-                ))}
-              </ul>
-              {overview.recent.length > 0 && (
-                <>
-                  <h2>Recently closed</h2>
-                  <ul className="reqs">
-                    {overview.recent.map((r) => (
-                      <li className="req req-closed" key={r.id}>{r.emergency_type_label}: {r.status_label}</li>
+              {waiting.length > 0 && freeCount === 0 && (
+                <p className="note note-warn" role="status">
+                  All your ambulances are busy and {waiting.length} request{waiting.length > 1 ? "s are" : " is"} waiting.
+                  Forward a request to a nearby hospital below. If you do nothing, the system passes it on after{" "}
+                  {overview.overflow_after_seconds} seconds.
+                </p>
+              )}
+
+              <div className="tabs" role="tablist" aria-label="Sections">
+                <button role="tab" aria-selected={tab === "requests"} className={tab === "requests" ? "is-on" : ""} onClick={() => setTab("requests")}>Requests</button>
+                <button role="tab" aria-selected={tab === "ambulances"} className={tab === "ambulances" ? "is-on" : ""} onClick={() => setTab("ambulances")}>Ambulances</button>
+              </div>
+
+              {tab === "requests" && (
+                <div role="tabpanel">
+                  {waiting.length === 0 && onRoad.length === 0 && <p className="empty">No active requests.</p>}
+                  {waiting.length > 0 && <h2 className="group-title">Waiting for an ambulance</h2>}
+                  <ul className="rlist">
+                    {waiting.map((r, i) => (
+                      <RequestRow key={r.id} req={r} ambulances={overview.ambulances} token={token} selected={r.id === selectedId} isNext={i === 0 && waiting.length > 1} onSelect={setSelectedId} onChanged={refresh} />
                     ))}
                   </ul>
-                </>
+                  {onRoad.length > 0 && <h2 className="group-title">On the road</h2>}
+                  <ul className="rlist">
+                    {onRoad.map((r) => (
+                      <RequestRow key={r.id} req={r} ambulances={overview.ambulances} token={token} selected={r.id === selectedId} onSelect={setSelectedId} onChanged={refresh} />
+                    ))}
+                  </ul>
+                  {overview.recent.length > 0 && (
+                    <>
+                      <h2 className="group-title">Recently closed</h2>
+                      <ul className="rlist">
+                        {overview.recent.map((r) => (
+                          <li className="rrow rrow-closed" key={r.id}>
+                            <div className="rrow-top"><span className="rtype">{r.emergency_type_label}</span><span className="tag">{r.status_label}</span></div>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
               )}
-            </section>
-          </div>
-        )}
+
+              {tab === "ambulances" && (
+                <div role="tabpanel">
+                  {overview.ambulances.length === 0 && <p className="empty">No ambulances yet. Add them in the admin site.</p>}
+                  <ul className="rlist">
+                    {overview.ambulances.map((a) => (
+                      <li className="rrow" key={a.id}>
+                        <div className="rrow-top">
+                          <span className="rtype">{a.name}</span>
+                          <span className={`tag ${a.busy ? "tag-dark" : ""}`}>{a.busy ? "On a call" : "Free"}</span>
+                        </div>
+                        <p className="rrow-meta">{a.registration} - driver {a.driver_name || "not set"} - location {ago(a.location_updated_at)}</p>
+                        <DriverLink ambulance={a} token={token} onChanged={refresh} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+        </section>
       </main>
     </div>
   );

@@ -6,6 +6,8 @@ import { formatDuration } from "../routing";
 import { useLiveRoute } from "../useLiveRoute";
 import EmergencyBar from "../components/EmergencyBar";
 import LiveMap from "../components/LiveMap";
+import JourneySteps from "../components/JourneySteps";
+import { focusPanelTop } from "../scroll";
 import { PhoneIcon, ShareIcon } from "../components/Icons";
 
 const WAIT_LIMIT_SECONDS = 60;
@@ -44,6 +46,11 @@ export default function TrackPage({ id }) {
           activeRequest.clear();
           return;
         }
+        if (e instanceof ApiError && e.status === 410) {
+          setProblem("expired"); // the trip ended a while ago and the link has been switched off
+          activeRequest.clear();
+          return;
+        }
         setProblem("network");
       }
       timer = setTimeout(tick, 3000);
@@ -61,9 +68,14 @@ export default function TrackPage({ id }) {
   const amb = data?.ambulance;
   const ambPos = amb && amb.latitude != null ? { lat: amb.latitude, lng: amb.longitude } : null;
   const pickup = data ? { lat: data.pickup_latitude, lng: data.pickup_longitude } : null;
-  const hospital = data ? { lat: data.hospital.latitude, lng: data.hospital.longitude } : null;
+  const hospital = data ? { lat: data.hospital.latitude, lng: data.hospital.longitude, name: data.hospital.name } : null;
   const target = status === "accepted" ? pickup : status === "picked_up" ? hospital : null;
   const live = useLiveRoute({ from: ambPos, to: target, legKey: status || "none" });
+
+  const alarmShown = !!data && (data.status === "declined" || (data.status === "pending" && data.seconds_waiting >= WAIT_LIMIT_SECONDS));
+  useEffect(() => {
+    if (alarmShown) focusPanelTop(); // make sure the "call 999" panel is seen
+  }, [alarmShown]);
 
   async function doCancel() {
     setCancelError("");
@@ -89,6 +101,22 @@ export default function TrackPage({ id }) {
     } catch {
       /* the person closed the share sheet */
     }
+  }
+
+  if (problem === "expired") {
+    return (
+      <div className="app">
+        <EmergencyBar demoMode />
+        <main className="page">
+          <h1 className="title">This tracking link has expired</h1>
+          <p className="note">
+            Live tracking switches off after the patient reaches the hospital (or the request ends), to protect the
+            patient's privacy. If you still need help, call 999 or 112.
+          </p>
+          <button className="btn btn-primary" onClick={() => go("/")}>Back to hospitals</button>
+        </main>
+      </div>
+    );
   }
 
   if (problem === "notfound") {
@@ -154,6 +182,7 @@ export default function TrackPage({ id }) {
   return (
     <div className="app">
       <EmergencyBar demoMode={data.is_demo} />
+      {data.is_active || status === "completed" ? <JourneySteps current={status === "completed" ? 6 : 4} /> : null}
       <main className="main">
         <section className="map-wrap" aria-label="Live map">
           <LiveMap
@@ -161,6 +190,7 @@ export default function TrackPage({ id }) {
             hospital={hospital}
             ambulance={ambPos}
             route={live.route?.coords}
+            routeLabel={liveOk ? `${formatDuration(live.route.durationMin)} - ${live.route.distanceKm.toFixed(1)} km` : null}
             showPickup={status !== "picked_up" && status !== "completed"}
             fitKey={`${status}:${ambPos ? "live" : "none"}`}
           />
@@ -180,14 +210,23 @@ export default function TrackPage({ id }) {
 
           {problem === "network" && <p className="note note-warn" role="status">Connection lost. Trying again...</p>}
 
+          {data.forward_count > 0 && data.original_hospital_name && data.is_active && (
+            <p className="note note-warn">
+              {data.original_hospital_name} had no free ambulance, so your request was passed to{" "}
+              <strong>{data.hospital.name}</strong>, the nearest hospital with one available.
+            </p>
+          )}
+
           {noAmbulance && (
             <div className="alarm" role="alert">
               <p>
                 {status === "declined" ? "No ambulance is available right now." : "No ambulance has accepted yet."}{" "}
                 Do not wait. Call for help now.
               </p>
-              <a className="btn btn-light btn-wide btn-big" href="tel:999">Call 999</a>
-              <a className="btn btn-light btn-wide" href="tel:112">Call 112</a>
+              <div className="alarm-actions">
+                <a className="btn btn-light btn-big" href="tel:999"><PhoneIcon />Call 999</a>
+                <a className="btn btn-ghost btn-big" href="tel:112"><PhoneIcon />Call 112</a>
+              </div>
             </div>
           )}
 
@@ -231,9 +270,20 @@ export default function TrackPage({ id }) {
           )}
 
           {data.is_active && (
-            <button className="btn btn-outline btn-wide" onClick={share}>
-              <ShareIcon />{copied ? "Link copied" : "Share tracking link"}
-            </button>
+            <>
+              <button className="btn btn-outline btn-wide" onClick={share}>
+                <ShareIcon />{copied ? "Link copied" : "Share tracking link"}
+              </button>
+              <p className="muted small">
+                We also text this link to your phone once an ambulance is sent. It stops working after the patient
+                reaches the hospital.
+              </p>
+            </>
+          )}
+          {status === "completed" && data.link_expires_in_seconds != null && (
+            <p className="note">
+              Live tracking has ended. This link will stop working in about {Math.max(1, Math.ceil(data.link_expires_in_seconds / 60))} min.
+            </p>
           )}
 
           {cancelError && <p className="note note-warn" role="alert">{cancelError}</p>}

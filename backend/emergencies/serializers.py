@@ -1,5 +1,6 @@
 import re
 
+from django.conf import settings
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -72,26 +73,35 @@ class RequesterStatusSerializer(serializers.ModelSerializer):
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     seconds_waiting = serializers.IntegerField(read_only=True)
     is_active = serializers.SerializerMethodField()
+    original_hospital_name = serializers.CharField(source="original_hospital.name", read_only=True, default=None)
+    link_expires_in_seconds = serializers.SerializerMethodField()
 
     class Meta:
         model = EmergencyRequest
         fields = [
             "public_id", "status", "status_label", "is_active", "is_demo",
-            "hospital", "pickup_latitude", "pickup_longitude", "ambulance",
+            "hospital", "original_hospital_name", "forward_count",
+            "pickup_latitude", "pickup_longitude", "ambulance",
             "seconds_waiting", "created_at", "accepted_at", "picked_up_at", "completed_at",
+            "link_expires_in_seconds",
         ]
 
     def get_is_active(self, obj):
         return obj.status in EmergencyRequest.ACTIVE_STATUSES
 
     def get_ambulance(self, obj):
-        if obj.ambulance and obj.status in (
-            EmergencyRequest.Status.ACCEPTED,
-            EmergencyRequest.Status.PICKED_UP,
-            EmergencyRequest.Status.COMPLETED,
-        ):
+        # The ambulance's live position and the driver's phone are shared only while it is on a call.
+        # Once the patient has arrived, live tracking ends.
+        if obj.ambulance and obj.status in (EmergencyRequest.Status.ACCEPTED, EmergencyRequest.Status.PICKED_UP):
             return AmbulancePublicSerializer(obj.ambulance).data
         return None
+
+    def get_link_expires_in_seconds(self, obj):
+        """None while the trip is running (the link lasts until it ends); a countdown afterwards."""
+        if obj.status in EmergencyRequest.ACTIVE_STATUSES or not obj.closed_at:
+            return None
+        left = settings.TRACKING_LINK_GRACE_SECONDS - (timezone.now() - obj.closed_at).total_seconds()
+        return max(0, int(left))
 
 
 class StaffRequestSerializer(serializers.ModelSerializer):
@@ -104,6 +114,11 @@ class StaffRequestSerializer(serializers.ModelSerializer):
     emergency_type_label = serializers.CharField(source="get_emergency_type_display", read_only=True)
     conscious_label = serializers.CharField(source="get_conscious_display", read_only=True)
     seconds_waiting = serializers.IntegerField(read_only=True)
+    priority = serializers.IntegerField(read_only=True)
+    priority_label = serializers.CharField(read_only=True)
+    tracking_url = serializers.CharField(read_only=True)
+    original_hospital_name = serializers.CharField(source="original_hospital.name", read_only=True, default=None)
+    alternatives = serializers.SerializerMethodField()
 
     class Meta:
         model = EmergencyRequest
@@ -112,9 +127,15 @@ class StaffRequestSerializer(serializers.ModelSerializer):
             "pickup_latitude", "pickup_longitude", "contact_phone",
             "emergency_type", "emergency_type_label", "casualties",
             "conscious", "conscious_label", "description",
+            "priority", "priority_label", "tracking_url", "tracking_sent_at",
+            "forward_count", "original_hospital_name", "alternatives",
             "ambulance_id", "ambulance_name", "seconds_waiting",
             "created_at", "accepted_at", "picked_up_at", "completed_at",
         ]
+
+    def get_alternatives(self, obj):
+        # Nearby hospitals that still have a free ambulance (only filled in when this hospital has none).
+        return self.context.get("alternatives", {}).get(obj.id, [])
 
 
 class AmbulanceStaffSerializer(serializers.ModelSerializer):
